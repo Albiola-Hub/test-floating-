@@ -1,0 +1,1314 @@
+name: Build Float Browser APK
+
+on:
+  push:
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+
+      - uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: '8.9'
+
+      - name: Generate Android project
+        run: |
+          mkdir -p app/src/main/java/com/sttar/floatbrowser
+
+          cat > settings.gradle <<'EOF'
+          pluginManagement {
+              repositories {
+                  google()
+                  mavenCentral()
+                  gradlePluginPortal()
+              }
+          }
+          dependencyResolutionManagement {
+              repositories {
+                  google()
+                  mavenCentral()
+              }
+          }
+          rootProject.name = "FloatBrowser"
+          include ':app'
+          EOF
+
+          cat > build.gradle <<'EOF'
+          plugins {
+              id 'com.android.application' version '8.5.2' apply false
+              id 'org.jetbrains.kotlin.android' version '1.9.24' apply false
+          }
+          EOF
+
+          cat > app/build.gradle <<'EOF'
+          plugins {
+              id 'com.android.application'
+              id 'org.jetbrains.kotlin.android'
+          }
+
+          android {
+              namespace 'com.sttar.floatbrowser'
+              compileSdk 34
+
+              defaultConfig {
+                  applicationId 'com.sttar.floatbrowser'
+                  minSdk 26
+                  targetSdk 34
+                  versionCode 2
+                  versionName '2.0'
+              }
+
+              compileOptions {
+                  sourceCompatibility JavaVersion.VERSION_17
+                  targetCompatibility JavaVersion.VERSION_17
+              }
+              kotlinOptions {
+                  jvmTarget = '17'
+              }
+          }
+          EOF
+
+          cat > app/src/main/AndroidManifest.xml <<'EOF'
+          <?xml version="1.0" encoding="utf-8"?>
+          <manifest xmlns:android="http://schemas.android.com/apk/res/android">
+
+              <uses-permission android:name="android.permission.INTERNET" />
+              <uses-permission android:name="android.permission.SYSTEM_ALERT_WINDOW" />
+              <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />
+              <uses-permission android:name="android.permission.FOREGROUND_SERVICE_SPECIAL_USE" />
+              <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
+              <uses-permission android:name="android.permission.WAKE_LOCK" />
+
+              <application
+                  android:label="Float Browser"
+                  android:icon="@mipmap/ic_launcher"
+                  android:roundIcon="@mipmap/ic_launcher_round"
+                  android:usesCleartextTraffic="true"
+                  android:theme="@android:style/Theme.DeviceDefault.NoActionBar">
+
+                  <activity
+                      android:name=".MainActivity"
+                      android:exported="true">
+                      <intent-filter>
+                          <action android:name="android.intent.action.MAIN" />
+                          <category android:name="android.intent.category.LAUNCHER" />
+                      </intent-filter>
+                  </activity>
+
+                  <service
+                      android:name=".FloatService"
+                      android:exported="false"
+                      android:foregroundServiceType="specialUse">
+                      <property
+                          android:name="android.app.PROPERTY_SPECIAL_USE_FGS_SUBTYPE"
+                          android:value="floating_browser" />
+                  </service>
+              </application>
+          </manifest>
+          EOF
+
+          mkdir -p app/src/main/res/drawable app/src/main/res/mipmap-anydpi-v26
+
+          mkicon() { printf '<vector xmlns:android="http://schemas.android.com/apk/res/android" android:width="24dp" android:height="24dp" android:viewportWidth="24" android:viewportHeight="24"><path android:fillColor="#FFFFFFFF" android:pathData="%s"/></vector>\n' "$2" > "app/src/main/res/drawable/ic_$1.xml"; }
+
+          mkicon play 'M8,5v14l11,-7z'
+          mkicon drag 'M20,9H4v2h16V9zM4,15h16v-2H4v2z'
+          mkicon keyboard 'M20,5L4,5c-1.1,0 -1.99,0.9 -1.99,2L2,17c0,1.1 0.9,2 2,2h16c1.1,0 2,-0.9 2,-2L22,7c0,-1.1 -0.9,-2 -2,-2zM11,8h2v2h-2L11,8zM11,11h2v2h-2v-2zM8,8h2v2L8,10L8,8zM8,11h2v2L8,13v-2zM7,13L5,13v-2h2v2zM7,10L5,10L5,8h2v2zM16,17L8,17v-2h8v2zM16,13h-2v-2h2v2zM16,10h-2L14,8h2v2zM19,13h-2v-2h2v2zM19,10h-2L17,8h2v2z'
+          mkicon more 'M12,8c1.1,0 2,-0.9 2,-2s-0.9,-2 -2,-2 -2,0.9 -2,2 0.9,2 2,2zM12,10c-1.1,0 -2,0.9 -2,2s0.9,2 2,2 2,-0.9 2,-2 -0.9,-2 -2,-2zM12,16c-1.1,0 -2,0.9 -2,2s0.9,2 2,2 2,-0.9 2,-2 -0.9,-2 -2,-2z'
+          mkicon minimize 'M19,13H5v-2h14v2z'
+          mkicon close 'M19,6.41L17.59,5 12,10.59 6.41,5 5,6.41 10.59,12 5,17.59 6.41,19 12,13.41 17.59,19 19,17.59 13.41,12z'
+          mkicon back 'M20,11H7.83l5.59,-5.59L12,4l-8,8 8,8 1.41,-1.41L7.83,13H20v-2z'
+          mkicon refresh 'M17.65,6.35C16.2,4.9 14.21,4 12,4c-4.42,0 -7.99,3.58 -7.99,8s3.57,8 7.99,8c3.73,0 6.84,-2.55 7.73,-6h-2.08c-0.82,2.33 -3.04,4 -5.65,4 -3.31,0 -6,-2.69 -6,-6s2.69,-6 6,-6c1.66,0 3.14,0.69 4.22,1.78L13,11h7V4l-2.35,2.35z'
+          mkicon resize 'M21,9L9,21h3L21,12zM21,15L15,21h3L21,18z'
+          mkicon desktop 'M21,2H3C1.9,2 1,2.9 1,4v12c0,1.1 0.9,2 2,2h7v2H8v2h8v-2h-2v-2h7c1.1,0 2,-0.9 2,-2V4C23,2.9 22.1,2 21,2zM21,16H3V4h18V16z'
+          mkicon volume 'M3,9v6h4l5,5V4L7,9H3zM16.5,12c0,-1.77 -1.02,-3.29 -2.5,-4.03v8.05c1.48,-0.73 2.5,-2.25 2.5,-4.02zM14,3.23v2.06c2.89,0.86 5,3.54 5,6.71s-2.11,5.85 -5,6.71v2.06c4.01,-0.91 7,-4.49 7,-8.77s-2.99,-7.86 -7,-8.77z'
+          mkicon opacity 'M17.66,8L12,2.35 6.34,8C4.78,9.56 4,11.64 4,13.64s0.78,4.11 2.34,5.67 3.61,2.35 5.66,2.35 4.1,-0.79 5.66,-2.35S20,15.64 20,13.64 19.22,9.56 17.66,8zM6,14c0.01,-2 0.62,-3.27 1.76,-4.4L12,5.27l4.24,4.38C17.38,10.77 17.99,12 18,14H6z'
+          mkicon size 'M15,3l2.3,2.3 -2.89,2.87 1.42,1.42L18.7,6.7 21,9L21,3zM3,9l2.3,-2.3 2.87,2.89 1.42,-1.42L6.7,5.3 9,3L3,3zM9,21l-2.3,-2.3 2.89,-2.87 -1.42,-1.42L5.3,17.3 3,15v6zM21,15l-2.3,2.3 -2.87,-2.89 -1.42,1.42 2.89,2.87L15,21h6z'
+          mkicon rotate 'M16.48,2.52c3.27,1.55 5.61,4.72 5.97,8.48h1.5C23.44,4.84 18.29,0 12,0l-0.66,0.03 3.81,3.81 1.33,-1.32zM10.23,1.75c-0.59,-0.59 -1.54,-0.59 -2.12,0L1.75,8.11c-0.59,0.59 -0.59,1.54 0,2.12l12.02,12.02c0.59,0.59 1.54,0.59 2.12,0l6.36,-6.36c0.59,-0.59 0.59,-1.54 0,-2.12L10.23,1.75zM14.94,20.94L3.06,9.06l6.36,-6.36 11.88,11.88 -6.36,6.36zM7.52,21.48C4.25,19.94 1.91,16.76 1.55,13L0.05,13C0.56,19.16 5.71,24 12,24l0.66,-0.03 -3.81,-3.81 -1.33,1.32z'
+          mkicon text 'M9,4v3h5v12h3V7h5V4H9zM3,12h3v7h3v-7h3V9H3v3z'
+          mkicon compact 'M7.41,18.59L8.83,20 12,16.83 15.17,20l1.41,-1.41L12,14l-4.59,4.59zM16.59,5.41L15.17,4 12,7.17 8.83,4 7.41,5.41 12,10l4.59,-4.59z'
+          mkicon copy 'M16,1L4,1c-1.1,0 -2,0.9 -2,2v14h2L4,3h12L16,1zM19,5L8,5c-1.1,0 -2,0.9 -2,2v14c0,1.1 0.9,2 2,2h11c1.1,0 2,-0.9 2,-2L21,7c0,-1.1 -0.9,-2 -2,-2zM19,21L8,21L8,7h11v14z'
+          mkicon delete 'M6,19c0,1.1 0.9,2 2,2h8c1.1,0 2,-0.9 2,-2V7H6v12zM19,4h-3.5l-1,-1h-5l-1,1H5v2h14V4z'
+
+          printf '<vector xmlns:android="http://schemas.android.com/apk/res/android" android:width="108dp" android:height="108dp" android:viewportWidth="108" android:viewportHeight="108"><path android:fillColor="#FF1B1033" android:pathData="M0,0h108v108h-108z"/></vector>\n' > app/src/main/res/drawable/ic_launcher_bg.xml
+          printf '<vector xmlns:android="http://schemas.android.com/apk/res/android" android:width="108dp" android:height="108dp" android:viewportWidth="108" android:viewportHeight="108"><path android:fillColor="#FF8B5CF6" android:pathData="M30,36h48a6,6 0 0,1 6,6v26a6,6 0 0,1 -6,6h-48a6,6 0 0,1 -6,-6v-26a6,6 0 0,1 6,-6z"/><path android:fillColor="#FF6D3FE0" android:pathData="M30,36h48a6,6 0 0,1 6,6v3h-60v-3a6,6 0 0,1 6,-6z"/><path android:fillColor="#FFFFFFFF" android:pathData="M49,52v16l14,-8z"/></vector>\n' > app/src/main/res/drawable/ic_launcher_fg.xml
+          printf '<?xml version="1.0" encoding="utf-8"?>\n<adaptive-icon xmlns:android="http://schemas.android.com/apk/res/android"><background android:drawable="@drawable/ic_launcher_bg"/><foreground android:drawable="@drawable/ic_launcher_fg"/></adaptive-icon>\n' > app/src/main/res/mipmap-anydpi-v26/ic_launcher.xml
+          cp app/src/main/res/mipmap-anydpi-v26/ic_launcher.xml app/src/main/res/mipmap-anydpi-v26/ic_launcher_round.xml
+
+          cat > app/src/main/java/com/sttar/floatbrowser/MainActivity.kt <<'EOF'
+          package com.sttar.floatbrowser
+
+          import android.Manifest
+          import android.app.Activity
+          import android.content.Intent
+          import android.content.pm.PackageManager
+          import android.graphics.Color
+          import android.graphics.drawable.GradientDrawable
+          import android.net.Uri
+          import android.os.Build
+          import android.os.Bundle
+          import android.provider.Settings
+          import android.view.Gravity
+          import android.view.View
+          import android.view.ViewGroup
+          import android.widget.ImageView
+          import android.widget.LinearLayout
+          import android.widget.ScrollView
+          import android.widget.TextView
+
+          class MainActivity : Activity() {
+
+              private val bg = Color.parseColor("#0F0F16")
+              private val card = Color.parseColor("#1A1A26")
+              private val stroke = Color.parseColor("#2C2C40")
+              private val accent = Color.parseColor("#8B5CF6")
+              private val textC = Color.parseColor("#ECECF4")
+              private val muted = Color.parseColor("#9494AD")
+              private val green = Color.parseColor("#4ADE80")
+              private val orange = Color.parseColor("#FBBF24")
+
+              private lateinit var overlayStatus: TextView
+              private lateinit var notifStatus: TextView
+
+              private fun dp(v: Int) = (v * resources.displayMetrics.density).toInt()
+
+              private fun rounded(color: Int, r: Int, strokeColor: Int = 0): GradientDrawable {
+                  val d = GradientDrawable()
+                  d.setColor(color)
+                  d.cornerRadius = dp(r).toFloat()
+                  if (strokeColor != 0) d.setStroke(dp(1), strokeColor)
+                  return d
+              }
+
+              private fun text(t: String, size: Float, color: Int, bold: Boolean = false): TextView {
+                  val v = TextView(this)
+                  v.text = t
+                  v.textSize = size
+                  v.setTextColor(color)
+                  if (bold) v.setTypeface(v.typeface, android.graphics.Typeface.BOLD)
+                  return v
+              }
+
+              private fun lp(w: Int, h: Int, top: Int = 0): LinearLayout.LayoutParams {
+                  val p = LinearLayout.LayoutParams(w, h)
+                  p.topMargin = dp(top)
+                  return p
+              }
+
+              private fun permRow(title: String, sub: String, status: TextView, onClick: () -> Unit): LinearLayout {
+                  val row = LinearLayout(this)
+                  row.orientation = LinearLayout.HORIZONTAL
+                  row.gravity = Gravity.CENTER_VERTICAL
+                  row.setPadding(dp(16), dp(14), dp(16), dp(14))
+                  val col = LinearLayout(this)
+                  col.orientation = LinearLayout.VERTICAL
+                  col.addView(text(title, 15f, textC, true))
+                  col.addView(text(sub, 12f, muted), lp(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT, 2))
+                  row.addView(col, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
+                  status.textSize = 12f
+                  row.addView(status)
+                  row.setOnClickListener { onClick() }
+                  return row
+              }
+
+              override fun onCreate(savedInstanceState: Bundle?) {
+                  super.onCreate(savedInstanceState)
+                  window.statusBarColor = bg
+                  window.navigationBarColor = bg
+
+                  val match = ViewGroup.LayoutParams.MATCH_PARENT
+                  val wrap = ViewGroup.LayoutParams.WRAP_CONTENT
+
+                  val scroll = ScrollView(this)
+                  scroll.setBackgroundColor(bg)
+                  val col = LinearLayout(this)
+                  col.orientation = LinearLayout.VERTICAL
+                  col.gravity = Gravity.CENTER_HORIZONTAL
+                  col.setPadding(dp(22), dp(48), dp(22), dp(32))
+                  scroll.addView(col)
+
+                  // logo
+                  val logo = ImageView(this)
+                  logo.setImageResource(R.drawable.ic_play)
+                  logo.setColorFilter(Color.WHITE)
+                  logo.setPadding(dp(24), dp(24), dp(24), dp(24))
+                  val g = GradientDrawable(
+                      GradientDrawable.Orientation.TL_BR,
+                      intArrayOf(accent, Color.parseColor("#5B21B6"))
+                  )
+                  g.cornerRadius = dp(28).toFloat()
+                  logo.background = g
+                  col.addView(logo, LinearLayout.LayoutParams(dp(88), dp(88)))
+
+                  val title = text("Float Browser", 28f, textC, true)
+                  title.gravity = Gravity.CENTER
+                  col.addView(title, lp(wrap, wrap, 18))
+                  val sub = text("Browse, watch & listen while you game", 14f, muted)
+                  sub.gravity = Gravity.CENTER
+                  col.addView(sub, lp(wrap, wrap, 4))
+
+                  // permissions card
+                  col.addView(text("SETUP", 11f, muted, true), lp(wrap, wrap, 28))
+                  val perms = LinearLayout(this)
+                  perms.orientation = LinearLayout.VERTICAL
+                  perms.background = rounded(card, 16, stroke)
+
+                  overlayStatus = TextView(this)
+                  notifStatus = TextView(this)
+                  val batteryStatus = TextView(this)
+                  batteryStatus.text = "Open"
+                  batteryStatus.setTextColor(accent)
+
+                  perms.addView(permRow("Display over other apps", "Required for the floating window", overlayStatus) {
+                      startActivity(Intent(Settings.ACTION_MANAGE_OVERLAY_PERMISSION, Uri.parse("package:" + packageName)))
+                  })
+                  perms.addView(permRow("Notifications", "Play/Pause and Stop controls", notifStatus) {
+                      if (Build.VERSION.SDK_INT >= 33) {
+                          requestPermissions(arrayOf(Manifest.permission.POST_NOTIFICATIONS), 1)
+                      }
+                  })
+                  perms.addView(permRow("Battery: don't restrict", "Keeps music alive in the background", batteryStatus) {
+                      startActivity(Intent(Settings.ACTION_IGNORE_BATTERY_OPTIMIZATION_SETTINGS))
+                  })
+                  col.addView(perms, lp(match, wrap, 8))
+
+                  // start / stop
+                  val start = text("Start floating browser", 16f, Color.WHITE, true)
+                  start.gravity = Gravity.CENTER
+                  val sg = GradientDrawable(
+                      GradientDrawable.Orientation.LEFT_RIGHT,
+                      intArrayOf(accent, Color.parseColor("#6D28D9"))
+                  )
+                  sg.cornerRadius = dp(28).toFloat()
+                  start.background = sg
+                  start.setOnClickListener { startFloat() }
+                  col.addView(start, lp(match, dp(56), 24))
+
+                  val stop = text("Stop", 15f, textC, true)
+                  stop.gravity = Gravity.CENTER
+                  stop.background = rounded(Color.TRANSPARENT, 28, stroke)
+                  stop.setOnClickListener { stopService(Intent(this, FloatService::class.java)) }
+                  col.addView(stop, lp(match, dp(52), 12))
+
+                  // tips
+                  col.addView(text("TIPS", 11f, muted, true), lp(wrap, wrap, 28))
+                  val tips = LinearLayout(this)
+                  tips.orientation = LinearLayout.VERTICAL
+                  tips.background = rounded(card, 16, stroke)
+                  tips.setPadding(dp(16), dp(14), dp(16), dp(14))
+                  val lines = arrayOf(
+                      "Drag the top bar to move the window.",
+                      "Drag the corner handle to resize it.",
+                      "Tap a text field and the keyboard shows up by itself. The game loses focus only while you type.",
+                      "Minimize (-) keeps the page running, so music keeps playing.",
+                      "Menu has Desktop site, Opacity, Window size, Compact mode and more.",
+                      "Notification buttons: Play/Pause, Show, Stop."
+                  )
+                  for (l in lines) {
+                      tips.addView(text(l, 13f, textC), lp(wrap, wrap, 6))
+                  }
+                  col.addView(tips, lp(match, wrap, 8))
+
+                  setContentView(scroll)
+              }
+
+              override fun onResume() {
+                  super.onResume()
+                  setStatus(overlayStatus, Settings.canDrawOverlays(this))
+                  val notifOk = Build.VERSION.SDK_INT < 33 ||
+                      checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) == PackageManager.PERMISSION_GRANTED
+                  setStatus(notifStatus, notifOk)
+              }
+
+              private fun setStatus(tv: TextView, ok: Boolean) {
+                  tv.text = if (ok) "Allowed" else "Tap to allow"
+                  tv.setTextColor(if (ok) green else orange)
+              }
+
+              private fun startFloat() {
+                  if (!Settings.canDrawOverlays(this)) {
+                      startActivity(Intent(Settings.ACTION_MANAGE_OVERLAY_PERMISSION, Uri.parse("package:" + packageName)))
+                      return
+                  }
+                  if (Build.VERSION.SDK_INT >= 33 &&
+                      checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED
+                  ) {
+                      requestPermissions(arrayOf(Manifest.permission.POST_NOTIFICATIONS), 1)
+                  }
+                  startForegroundService(Intent(this, FloatService::class.java))
+                  moveTaskToBack(true)
+              }
+          }
+          EOF
+
+          cat > app/src/main/java/com/sttar/floatbrowser/FloatService.kt <<'EOF'
+          package com.sttar.floatbrowser
+
+          import android.annotation.SuppressLint
+          import android.app.Notification
+          import android.app.NotificationChannel
+          import android.app.NotificationManager
+          import android.app.PendingIntent
+          import android.app.Service
+          import android.content.ClipData
+          import android.content.ClipboardManager
+          import android.content.Context
+          import android.content.Intent
+          import android.content.SharedPreferences
+          import android.content.pm.ServiceInfo
+          import android.content.res.ColorStateList
+          import android.graphics.Bitmap
+          import android.graphics.Color
+          import android.graphics.PixelFormat
+          import android.graphics.drawable.GradientDrawable
+          import android.graphics.drawable.RippleDrawable
+          import android.net.Uri
+          import android.os.Build
+          import android.os.Handler
+          import android.os.IBinder
+          import android.os.Looper
+          import android.os.PowerManager
+          import android.text.InputType
+          import android.text.TextUtils
+          import android.view.Gravity
+          import android.view.MotionEvent
+          import android.view.View
+          import android.view.ViewGroup
+          import android.view.WindowManager
+          import android.view.inputmethod.EditorInfo
+          import android.view.inputmethod.InputMethodManager
+          import android.webkit.CookieManager
+          import android.webkit.JavascriptInterface
+          import android.webkit.WebChromeClient
+          import android.webkit.WebResourceRequest
+          import android.webkit.WebStorage
+          import android.webkit.WebView
+          import android.webkit.WebViewClient
+          import android.widget.EditText
+          import android.widget.FrameLayout
+          import android.widget.HorizontalScrollView
+          import android.widget.ImageView
+          import android.widget.LinearLayout
+          import android.widget.ScrollView
+          import android.widget.TextView
+          import android.widget.Toast
+
+          // WebView that always believes it is visible and focused, so pages
+          // (YouTube, TikTok...) don't pause playback when the game takes focus.
+          class FloatWebView(c: Context) : WebView(c) {
+              override fun onWindowVisibilityChanged(visibility: Int) {
+                  super.onWindowVisibilityChanged(View.VISIBLE)
+              }
+
+              override fun onWindowFocusChanged(hasWindowFocus: Boolean) {
+                  super.onWindowFocusChanged(true)
+              }
+          }
+
+          private val DESKTOP_UA =
+              "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0.0.0 Safari/537.36"
+
+          // Injected into every page: fakes "page is visible", blocks pause-on-blur events,
+          // auto-resumes media that gets paused by the system (not by you), and reports
+          // text-field focus so the keyboard can appear automatically.
+          private val PATCH_JS = """
+          (function(){
+            if(window.__fbPatched)return;
+            window.__fbPatched=true;
+            var lastTouch=0;
+            window.__fbTouch=function(){lastTouch=Date.now();};
+            try{
+              var d=document;
+              Object.defineProperty(d,'hidden',{get:function(){return false;},configurable:true});
+              Object.defineProperty(d,'visibilityState',{get:function(){return 'visible';},configurable:true});
+              Object.defineProperty(d,'webkitHidden',{get:function(){return false;},configurable:true});
+              Object.defineProperty(d,'webkitVisibilityState',{get:function(){return 'visible';},configurable:true});
+              d.hasFocus=function(){return true;};
+            }catch(e){}
+            var blockEv=function(e){
+              if(e.target===window||e.target===document){e.stopImmediatePropagation();}
+            };
+            ['visibilitychange','webkitvisibilitychange','pagehide','freeze','blur'].forEach(function(t){
+              window.addEventListener(t,blockEv,true);
+              document.addEventListener(t,blockEv,true);
+            });
+            ['touchstart','pointerdown','mousedown','click','keydown'].forEach(function(t){
+              window.addEventListener(t,function(){lastTouch=Date.now();},true);
+            });
+            document.addEventListener('pause',function(e){
+              var v=e.target;
+              if(!v||!v.tagName)return;
+              if(v.tagName!=='VIDEO'&&v.tagName!=='AUDIO')return;
+              if(window.__fbAuto===false)return;
+              if(Date.now()-lastTouch<1500)return;
+              setTimeout(function(){
+                if(window.__fbAuto===false||!v.paused||v.ended||!v.isConnected)return;
+                if(Date.now()-lastTouch<1500)return;
+                var r=v.getBoundingClientRect();
+                var zero=(r.width===0&&r.height===0);
+                var inView=zero||(r.bottom>10&&r.top<window.innerHeight-10);
+                if(!inView)return;
+                var p=v.play();
+                if(p&&p.catch)p.catch(function(){});
+              },300);
+            },true);
+            var isEd=function(t){return t&&(t.tagName==='INPUT'||t.tagName==='TEXTAREA'||t.isContentEditable);};
+            document.addEventListener('focusin',function(e){if(isEd(e.target)&&window.FB)FB.inputFocus(true);},true);
+            document.addEventListener('focusout',function(e){if(window.FB)FB.inputFocus(false);},true);
+          })();
+          """
+
+          // Play / pause whatever is currently playing (used by the notification button).
+          private val TOGGLE_JS = """
+          (function(){
+            var vs=[].slice.call(document.querySelectorAll('video,audio'));
+            if(window.__fbTouch)window.__fbTouch();
+            var playing=vs.filter(function(v){return !v.paused&&!v.ended;});
+            if(playing.length){playing.forEach(function(v){v.pause();});return;}
+            var best=null,bd=1e9;
+            vs.forEach(function(v){
+              var r=v.getBoundingClientRect();
+              var d=Math.abs((r.top+r.bottom)/2-window.innerHeight/2);
+              if(v.tagName==='AUDIO')d=-1;
+              if(d<bd){bd=d;best=v;}
+            });
+            if(best){var p=best.play();if(p&&p.catch)p.catch(function(){});}
+          })();
+          """
+
+          class FloatService : Service() {
+
+              // ---------- theme ----------
+              private val cAccent = Color.parseColor("#8B5CF6")
+              private val cBg = Color.parseColor("#14141C")
+              private val cBar = Color.parseColor("#1C1C27")
+              private val cField = Color.parseColor("#2A2A3A")
+              private val cStroke = Color.parseColor("#34344A")
+              private val cText = Color.parseColor("#ECECF4")
+              private val cMuted = Color.parseColor("#9494AD")
+              private val cDanger = Color.parseColor("#FF6B7A")
+
+              // ---------- window plumbing ----------
+              private val noFocus = WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE
+              private val noTouch = WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE
+              private val overlayType = WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY
+              private val flagsBase = WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE or
+                  WindowManager.LayoutParams.FLAG_NOT_TOUCH_MODAL or
+                  WindowManager.LayoutParams.FLAG_HARDWARE_ACCELERATED
+
+              private lateinit var wm: WindowManager
+              private lateinit var prefs: SharedPreferences
+              private lateinit var panel: LinearLayout
+              private lateinit var body: FrameLayout
+              private lateinit var bubble: ImageView
+              private lateinit var panelLp: WindowManager.LayoutParams
+              private lateinit var bubbleLp: WindowManager.LayoutParams
+              private lateinit var web: FloatWebView
+              private lateinit var urlBox: EditText
+              private lateinit var titleView: TextView
+              private lateinit var kbBtn: ImageView
+              private lateinit var navBar: LinearLayout
+              private lateinit var chipBar: HorizontalScrollView
+              private lateinit var progWrap: LinearLayout
+              private lateinit var progFill: View
+              private lateinit var progRest: View
+              private lateinit var menuScrim: FrameLayout
+              private lateinit var mobileUa: String
+
+              private val menuValues = HashMap<String, TextView>()
+              private val handler = Handler(Looper.getMainLooper())
+              private var wakeLock: PowerManager.WakeLock? = null
+              private var customView: View? = null
+              private var customCb: WebChromeClient.CustomViewCallback? = null
+
+              // ---------- state ----------
+              private var built = false
+              private var typing = false
+              private var typingFromPage = false
+              private var minimized = false
+              private var keepPlay = true
+              private var desktop = false
+              private var compact = false
+              private var alphaStep = 0
+              private var sizeIdx = 1
+              private var textIdx = 0
+
+              private val sizes = arrayOf(intArrayOf(230, 300), intArrayOf(300, 420), intArrayOf(360, 520), intArrayOf(440, 640))
+              private val sizeNames = arrayOf("S", "M", "L", "XL")
+              private val alphaLevels = floatArrayOf(1f, 0.85f, 0.7f, 0.5f)
+              private val textLevels = intArrayOf(100, 115, 130, 85)
+
+              private val sites = listOf(
+                  Triple("YouTube", "https://m.youtube.com", "#FF0033"),
+                  Triple("Shorts", "https://m.youtube.com/shorts", "#FF5577"),
+                  Triple("Music", "https://music.youtube.com", "#FF8A00"),
+                  Triple("TikTok", "https://www.tiktok.com/", "#25F4EE"),
+                  Triple("Google", "https://www.google.com", "#4285F4"),
+                  Triple("Facebook", "https://m.facebook.com", "#1877F2"),
+                  Triple("Instagram", "https://www.instagram.com", "#E1306C"),
+                  Triple("X", "https://x.com", "#FFFFFF"),
+                  Triple("Twitch", "https://m.twitch.tv", "#9146FF"),
+                  Triple("Reddit", "https://www.reddit.com", "#FF4500")
+              )
+
+              private val typingOff = Runnable {
+                  if (typing && typingFromPage) setTyping(false, null)
+              }
+
+              // ---------- helpers ----------
+              private fun px(v: Int) = (v * resources.displayMetrics.density).toInt()
+              private fun screenW() = resources.displayMetrics.widthPixels
+              private fun screenH() = resources.displayMetrics.heightPixels
+
+              private fun rounded(color: Int, r: Int, stroke: Int = 0): GradientDrawable {
+                  val d = GradientDrawable()
+                  d.setColor(color)
+                  d.cornerRadius = px(r).toFloat()
+                  if (stroke != 0) d.setStroke(px(1), stroke)
+                  return d
+              }
+
+              private fun ripple(oval: Boolean): RippleDrawable {
+                  val mask = GradientDrawable()
+                  if (oval) mask.shape = GradientDrawable.OVAL else mask.cornerRadius = px(10).toFloat()
+                  mask.setColor(Color.BLACK)
+                  return RippleDrawable(ColorStateList.valueOf(Color.parseColor("#44FFFFFF")), null, mask)
+              }
+
+              private fun icon(res: Int, sizeDp: Int, tint: Int, onClick: (() -> Unit)?): ImageView {
+                  val v = ImageView(this)
+                  v.setImageResource(res)
+                  v.setColorFilter(tint)
+                  v.scaleType = ImageView.ScaleType.CENTER_INSIDE
+                  v.setPadding(px(7), px(7), px(7), px(7))
+                  v.layoutParams = LinearLayout.LayoutParams(px(sizeDp), px(sizeDp))
+                  v.background = ripple(true)
+                  if (onClick != null) v.setOnClickListener { onClick() }
+                  return v
+              }
+
+              private fun chip(label: String, dot: Int, onClick: () -> Unit): TextView {
+                  val t = TextView(this)
+                  t.text = label
+                  t.setTextColor(cText)
+                  t.textSize = 12f
+                  t.gravity = Gravity.CENTER_VERTICAL
+                  t.setPadding(px(10), 0, px(12), 0)
+                  t.background = rounded(cField, 16)
+                  val d = GradientDrawable()
+                  d.shape = GradientDrawable.OVAL
+                  d.setColor(dot)
+                  d.setSize(px(8), px(8))
+                  t.setCompoundDrawablesWithIntrinsicBounds(d, null, null, null)
+                  t.compoundDrawablePadding = px(6)
+                  val lp = LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, px(28))
+                  lp.rightMargin = px(6)
+                  t.layoutParams = lp
+                  t.setOnClickListener { onClick() }
+                  return t
+              }
+
+              private fun menuRow(key: String, iconRes: Int, label: String, onClick: () -> Unit): LinearLayout {
+                  val r = LinearLayout(this)
+                  r.orientation = LinearLayout.HORIZONTAL
+                  r.gravity = Gravity.CENTER_VERTICAL
+                  r.setPadding(px(10), 0, px(10), 0)
+                  r.background = ripple(false)
+
+                  val ic = ImageView(this)
+                  ic.setImageResource(iconRes)
+                  ic.setColorFilter(cText)
+                  r.addView(ic, LinearLayout.LayoutParams(px(20), px(20)))
+
+                  val tv = TextView(this)
+                  tv.text = label
+                  tv.setTextColor(cText)
+                  tv.textSize = 13f
+                  tv.setPadding(px(10), 0, px(6), 0)
+                  r.addView(tv, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
+
+                  val vv = TextView(this)
+                  vv.textSize = 12f
+                  vv.setTextColor(cAccent)
+                  r.addView(vv, LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT))
+                  menuValues[key] = vv
+
+                  r.layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, px(42))
+                  r.setOnClickListener {
+                      onClick()
+                      refreshMenu()
+                  }
+                  return r
+              }
+
+              // ---------- JS bridge ----------
+              inner class Bridge {
+                  @JavascriptInterface
+                  fun inputFocus(on: Boolean) {
+                      handler.post { onPageInput(on) }
+                  }
+              }
+
+              private fun onPageInput(on: Boolean) {
+                  handler.removeCallbacks(typingOff)
+                  if (on) {
+                      if (!typing) setTyping(true, web)
+                  } else {
+                      handler.postDelayed(typingOff, 500)
+                  }
+              }
+
+              // ---------- service lifecycle ----------
+              override fun onBind(intent: Intent?): IBinder? = null
+
+              override fun onCreate() {
+                  super.onCreate()
+                  wm = getSystemService(Context.WINDOW_SERVICE) as WindowManager
+                  prefs = getSharedPreferences("fb", Context.MODE_PRIVATE)
+              }
+
+              override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
+                  when (intent?.action) {
+                      "STOP" -> {
+                          stopSelf()
+                          return START_NOT_STICKY
+                      }
+                      "TOGGLE" -> {
+                          if (built) web.evaluateJavascript(TOGGLE_JS, null)
+                          return START_NOT_STICKY
+                      }
+                      "SHOW" -> {
+                          if (built && minimized) setMinimized(false)
+                          return START_NOT_STICKY
+                      }
+                  }
+                  startFg()
+                  if (!built) {
+                      built = true
+                      buildPanel()
+                      buildBubble()
+                      updateWakeLock()
+                  }
+                  return START_NOT_STICKY
+              }
+
+              private fun svcIntent(action: String, req: Int): PendingIntent {
+                  return PendingIntent.getService(
+                      this, req,
+                      Intent(this, FloatService::class.java).setAction(action),
+                      PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT
+                  )
+              }
+
+              private fun startFg() {
+                  val nm = getSystemService(NotificationManager::class.java)
+                  nm.createNotificationChannel(
+                      NotificationChannel("fb2", "Float Browser", NotificationManager.IMPORTANCE_LOW)
+                  )
+                  val open = PendingIntent.getActivity(
+                      this, 9, Intent(this, MainActivity::class.java), PendingIntent.FLAG_IMMUTABLE
+                  )
+                  val n = Notification.Builder(this, "fb2")
+                      .setContentTitle("Float Browser")
+                      .setContentText("Floating window is running")
+                      .setSmallIcon(R.drawable.ic_play)
+                      .setContentIntent(open)
+                      .addAction(android.R.drawable.ic_media_play, "Play/Pause", svcIntent("TOGGLE", 1))
+                      .addAction(android.R.drawable.ic_menu_view, "Show", svcIntent("SHOW", 2))
+                      .addAction(android.R.drawable.ic_menu_close_clear_cancel, "Stop", svcIntent("STOP", 3))
+                      .setOngoing(true)
+                      .build()
+                  if (Build.VERSION.SDK_INT >= 34) {
+                      startForeground(1, n, ServiceInfo.FOREGROUND_SERVICE_TYPE_SPECIAL_USE)
+                  } else {
+                      startForeground(1, n)
+                  }
+              }
+
+              private fun updateWakeLock() {
+                  var wl = wakeLock
+                  if (wl == null) {
+                      val pm = getSystemService(Context.POWER_SERVICE) as PowerManager
+                      wl = pm.newWakeLock(PowerManager.PARTIAL_WAKE_LOCK, "floatbrowser:media")
+                      wl.setReferenceCounted(false)
+                      wakeLock = wl
+                  }
+                  if (keepPlay) {
+                      if (!wl!!.isHeld) wl.acquire()
+                  } else {
+                      if (wl!!.isHeld) wl.release()
+                  }
+              }
+
+              // ---------- UI ----------
+              @SuppressLint("SetJavaScriptEnabled", "ClickableViewAccessibility")
+              private fun buildPanel() {
+                  val match = ViewGroup.LayoutParams.MATCH_PARENT
+                  val wrap = ViewGroup.LayoutParams.WRAP_CONTENT
+
+                  keepPlay = prefs.getBoolean("keep", true)
+                  desktop = prefs.getBoolean("desktop", false)
+                  compact = prefs.getBoolean("compact", false)
+                  alphaStep = prefs.getInt("alpha", 0).coerceIn(0, alphaLevels.size - 1)
+                  textIdx = prefs.getInt("text", 0).coerceIn(0, textLevels.size - 1)
+                  sizeIdx = prefs.getInt("sizeIdx", 1).coerceIn(0, sizes.size - 1)
+
+                  panel = LinearLayout(this)
+                  panel.orientation = LinearLayout.VERTICAL
+                  panel.background = rounded(cBg, 14, cStroke)
+                  panel.clipToOutline = true
+                  panel.alpha = alphaLevels[alphaStep]
+
+                  val w0 = prefs.getInt("w", px(sizes[sizeIdx][0]))
+                  val h0 = prefs.getInt("h", px(sizes[sizeIdx][1]))
+                  panelLp = WindowManager.LayoutParams(
+                      w0.coerceAtMost(screenW()).coerceAtLeast(px(220)),
+                      h0.coerceAtMost(screenH()).coerceAtLeast(px(200)),
+                      overlayType, flagsBase, PixelFormat.TRANSLUCENT
+                  )
+                  panelLp.gravity = Gravity.TOP or Gravity.START
+                  panelLp.x = prefs.getInt("x", px(16)).coerceIn(0, screenW() - px(60))
+                  panelLp.y = prefs.getInt("y", px(90)).coerceIn(0, screenH() - px(60))
+                  panelLp.softInputMode = WindowManager.LayoutParams.SOFT_INPUT_ADJUST_PAN
+
+                  var sx = 0
+                  var sy = 0
+                  var ox = 0
+                  var oy = 0
+
+                  // ===== top bar (drag handle) =====
+                  val top = LinearLayout(this)
+                  top.orientation = LinearLayout.HORIZONTAL
+                  top.gravity = Gravity.CENTER_VERTICAL
+                  top.setBackgroundColor(cBar)
+                  top.setPadding(px(8), 0, px(2), 0)
+
+                  val dragIcon = ImageView(this)
+                  dragIcon.setImageResource(R.drawable.ic_drag)
+                  dragIcon.setColorFilter(cMuted)
+                  top.addView(dragIcon, LinearLayout.LayoutParams(px(22), px(22)))
+
+                  titleView = TextView(this)
+                  titleView.text = "Float Browser"
+                  titleView.setTextColor(cMuted)
+                  titleView.textSize = 12f
+                  titleView.maxLines = 1
+                  titleView.ellipsize = TextUtils.TruncateAt.END
+                  titleView.setPadding(px(6), 0, px(6), 0)
+                  top.addView(titleView, LinearLayout.LayoutParams(0, wrap, 1f))
+
+                  kbBtn = icon(R.drawable.ic_keyboard, 34, cMuted) { setTyping(!typing, null) }
+                  top.addView(kbBtn)
+                  top.addView(icon(R.drawable.ic_more, 34, cText) { toggleMenu() })
+                  top.addView(icon(R.drawable.ic_minimize, 34, cText) { setMinimized(true) })
+                  top.addView(icon(R.drawable.ic_close, 34, cDanger) { stopSelf() })
+
+                  top.setOnTouchListener { _, e ->
+                      when (e.action) {
+                          MotionEvent.ACTION_DOWN -> {
+                              sx = e.rawX.toInt()
+                              sy = e.rawY.toInt()
+                              ox = panelLp.x
+                              oy = panelLp.y
+                          }
+                          MotionEvent.ACTION_MOVE -> {
+                              panelLp.x = (ox + e.rawX.toInt() - sx).coerceIn(0, screenW() - px(60))
+                              panelLp.y = (oy + e.rawY.toInt() - sy).coerceIn(0, screenH() - px(60))
+                              wm.updateViewLayout(panel, panelLp)
+                          }
+                          MotionEvent.ACTION_UP -> savePos()
+                      }
+                      true
+                  }
+
+                  // ===== nav bar =====
+                  navBar = LinearLayout(this)
+                  navBar.orientation = LinearLayout.HORIZONTAL
+                  navBar.gravity = Gravity.CENTER_VERTICAL
+                  navBar.setBackgroundColor(cBar)
+                  navBar.setPadding(px(4), 0, px(4), px(4))
+
+                  urlBox = EditText(this)
+                  urlBox.hint = "Search or type URL"
+                  urlBox.textSize = 13f
+                  urlBox.setTextColor(cText)
+                  urlBox.setHintTextColor(cMuted)
+                  urlBox.background = rounded(cField, 17)
+                  urlBox.setPadding(px(12), 0, px(12), 0)
+                  urlBox.gravity = Gravity.CENTER_VERTICAL
+                  urlBox.isSingleLine = true
+                  urlBox.inputType = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_VARIATION_URI
+                  urlBox.imeOptions = EditorInfo.IME_ACTION_GO or EditorInfo.IME_FLAG_NO_FULLSCREEN
+                  urlBox.setSelectAllOnFocus(true)
+                  urlBox.setOnTouchListener { _, e ->
+                      if (e.action == MotionEvent.ACTION_DOWN && !typing) setTyping(true, urlBox)
+                      false
+                  }
+                  urlBox.setOnEditorActionListener { _, _, _ ->
+                      go(urlBox.text.toString())
+                      true
+                  }
+
+                  navBar.addView(icon(R.drawable.ic_back, 34, cText) { goBack() })
+                  val urlLp = LinearLayout.LayoutParams(0, px(34), 1f)
+                  urlLp.leftMargin = px(2)
+                  urlLp.rightMargin = px(2)
+                  navBar.addView(urlBox, urlLp)
+                  navBar.addView(icon(R.drawable.ic_refresh, 34, cText) { web.reload() })
+
+                  // ===== shortcut chips =====
+                  chipBar = HorizontalScrollView(this)
+                  chipBar.isHorizontalScrollBarEnabled = false
+                  chipBar.setBackgroundColor(cBar)
+                  val chipRow = LinearLayout(this)
+                  chipRow.orientation = LinearLayout.HORIZONTAL
+                  chipRow.setPadding(px(6), px(2), px(6), px(6))
+                  for ((name, url, col) in sites) {
+                      chipRow.addView(chip(name, Color.parseColor(col)) { openUrl(url) })
+                  }
+                  chipBar.addView(chipRow)
+
+                  // ===== body: webview + overlays =====
+                  body = FrameLayout(this)
+
+                  web = FloatWebView(this)
+                  val s = web.settings
+                  s.javaScriptEnabled = true
+                  s.domStorageEnabled = true
+                  s.mediaPlaybackRequiresUserGesture = false
+                  s.setSupportZoom(true)
+                  s.builtInZoomControls = true
+                  s.displayZoomControls = false
+                  mobileUa = s.userAgentString.replace("; wv", "")
+                  s.textZoom = textLevels[textIdx]
+                  CookieManager.getInstance().setAcceptCookie(true)
+                  CookieManager.getInstance().setAcceptThirdPartyCookies(web, true)
+                  web.addJavascriptInterface(Bridge(), "FB")
+                  applyDesktop()
+
+                  web.webViewClient = object : WebViewClient() {
+                      override fun shouldOverrideUrlLoading(view: WebView?, request: WebResourceRequest?): Boolean {
+                          val sc = request?.url?.scheme ?: return false
+                          return !(sc == "http" || sc == "https")
+                      }
+
+                      override fun onPageStarted(view: WebView?, url: String?, favicon: Bitmap?) {
+                          injectPatch()
+                      }
+
+                      override fun onPageFinished(view: WebView?, url: String?) {
+                          injectPatch()
+                          setProgress(100)
+                      }
+
+                      override fun doUpdateVisitedHistory(view: WebView?, url: String?, isReload: Boolean) {
+                          if (url != null) {
+                              if (!urlBox.hasFocus()) urlBox.setText(pretty(url))
+                              prefs.edit().putString("url", url).apply()
+                          }
+                      }
+                  }
+                  web.webChromeClient = object : WebChromeClient() {
+                      override fun onProgressChanged(view: WebView?, newProgress: Int) {
+                          setProgress(newProgress)
+                          if (newProgress > 30) injectPatch()
+                      }
+
+                      override fun onReceivedTitle(view: WebView?, title: String?) {
+                          if (!title.isNullOrEmpty()) titleView.text = title
+                      }
+
+                      override fun onShowCustomView(view: View?, callback: CustomViewCallback?) {
+                          if (view == null) return
+                          if (customView != null) exitCustom()
+                          customView = view
+                          customCb = callback
+                          web.visibility = View.INVISIBLE
+                          body.addView(view, FrameLayout.LayoutParams(match, match))
+                      }
+
+                      override fun onHideCustomView() {
+                          exitCustom()
+                      }
+                  }
+                  body.addView(web, FrameLayout.LayoutParams(match, match))
+
+                  // progress line
+                  progWrap = LinearLayout(this)
+                  progWrap.orientation = LinearLayout.HORIZONTAL
+                  progWrap.visibility = View.GONE
+                  progFill = View(this)
+                  progFill.setBackgroundColor(cAccent)
+                  progRest = View(this)
+                  progWrap.addView(progFill, LinearLayout.LayoutParams(0, match, 0f))
+                  progWrap.addView(progRest, LinearLayout.LayoutParams(0, match, 100f))
+                  body.addView(progWrap, FrameLayout.LayoutParams(match, px(3)))
+
+                  // resize handle
+                  val resize = ImageView(this)
+                  resize.setImageResource(R.drawable.ic_resize)
+                  resize.setColorFilter(Color.WHITE)
+                  resize.setPadding(px(9), px(9), px(9), px(9))
+                  resize.background = rounded(Color.parseColor("#99000000"), 12)
+                  val rlp = FrameLayout.LayoutParams(px(40), px(40), Gravity.BOTTOM or Gravity.END)
+                  rlp.setMargins(0, 0, px(6), px(6))
+                  body.addView(resize, rlp)
+
+                  var rw = 0
+                  var rh = 0
+                  resize.setOnTouchListener { _, e ->
+                      when (e.action) {
+                          MotionEvent.ACTION_DOWN -> {
+                              sx = e.rawX.toInt()
+                              sy = e.rawY.toInt()
+                              rw = panelLp.width
+                              rh = panelLp.height
+                          }
+                          MotionEvent.ACTION_MOVE -> {
+                              panelLp.width = (rw + e.rawX.toInt() - sx).coerceAtMost(screenW()).coerceAtLeast(px(220))
+                              panelLp.height = (rh + e.rawY.toInt() - sy).coerceAtMost(screenH()).coerceAtLeast(px(200))
+                              wm.updateViewLayout(panel, panelLp)
+                          }
+                          MotionEvent.ACTION_UP -> savePos()
+                      }
+                      true
+                  }
+
+                  // ===== menu =====
+                  menuScrim = FrameLayout(this)
+                  menuScrim.setBackgroundColor(Color.parseColor("#66000000"))
+                  menuScrim.visibility = View.GONE
+                  menuScrim.setOnClickListener { hideMenu() }
+
+                  val card = LinearLayout(this)
+                  card.orientation = LinearLayout.VERTICAL
+                  card.setPadding(px(4), px(4), px(4), px(4))
+                  card.addView(menuRow("desktop", R.drawable.ic_desktop, "Desktop site") { setDesktop(!desktop) })
+                  card.addView(menuRow("keep", R.drawable.ic_volume, "Keep playing") { setKeepPlay(!keepPlay) })
+                  card.addView(menuRow("alpha", R.drawable.ic_opacity, "Opacity") { cycleAlpha() })
+                  card.addView(menuRow("size", R.drawable.ic_size, "Window size") { cycleSize() })
+                  card.addView(menuRow("swap", R.drawable.ic_rotate, "Swap width / height") { swapSize() })
+                  card.addView(menuRow("text", R.drawable.ic_text, "Text size") { cycleText() })
+                  card.addView(menuRow("compact", R.drawable.ic_compact, "Compact mode") { setCompact(!compact) })
+                  card.addView(menuRow("copy", R.drawable.ic_copy, "Copy link") { copyLink() })
+                  card.addView(menuRow("clear", R.drawable.ic_delete, "Clear cookies & cache") { clearData() })
+
+                  val sv = ScrollView(this)
+                  sv.background = rounded(cBar, 12, cStroke)
+                  sv.clipToOutline = true
+                  sv.addView(card)
+                  val mlp = FrameLayout.LayoutParams(px(230), wrap, Gravity.TOP or Gravity.END)
+                  mlp.setMargins(px(8), px(8), px(8), px(8))
+                  menuScrim.addView(sv, mlp)
+                  body.addView(menuScrim, FrameLayout.LayoutParams(match, match))
+
+                  // ===== assemble =====
+                  panel.addView(top, LinearLayout.LayoutParams(match, px(40)))
+                  panel.addView(navBar, LinearLayout.LayoutParams(match, px(42)))
+                  panel.addView(chipBar, LinearLayout.LayoutParams(match, px(36)))
+                  panel.addView(body, LinearLayout.LayoutParams(match, 0, 1f))
+
+                  navBar.visibility = if (compact) View.GONE else View.VISIBLE
+                  chipBar.visibility = if (compact) View.GONE else View.VISIBLE
+                  refreshMenu()
+
+                  wm.addView(panel, panelLp)
+                  web.loadUrl(prefs.getString("url", null) ?: "https://www.google.com")
+              }
+
+              @SuppressLint("ClickableViewAccessibility")
+              private fun buildBubble() {
+                  bubbleLp = WindowManager.LayoutParams(
+                      px(50), px(50), overlayType,
+                      noFocus or WindowManager.LayoutParams.FLAG_NOT_TOUCH_MODAL,
+                      PixelFormat.TRANSLUCENT
+                  )
+                  bubbleLp.gravity = Gravity.TOP or Gravity.START
+                  bubbleLp.x = px(8)
+                  bubbleLp.y = px(200)
+
+                  bubble = ImageView(this)
+                  bubble.setImageResource(R.drawable.ic_play)
+                  bubble.setColorFilter(Color.WHITE)
+                  bubble.setPadding(px(13), px(13), px(13), px(13))
+                  val g = GradientDrawable(
+                      GradientDrawable.Orientation.TL_BR,
+                      intArrayOf(cAccent, Color.parseColor("#5B21B6"))
+                  )
+                  g.shape = GradientDrawable.OVAL
+                  g.setStroke(px(2), Color.parseColor("#66FFFFFF"))
+                  bubble.background = g
+
+                  var sx = 0
+                  var sy = 0
+                  var ox = 0
+                  var oy = 0
+                  var moved = false
+                  bubble.setOnTouchListener { _, e ->
+                      when (e.action) {
+                          MotionEvent.ACTION_DOWN -> {
+                              sx = e.rawX.toInt()
+                              sy = e.rawY.toInt()
+                              ox = bubbleLp.x
+                              oy = bubbleLp.y
+                              moved = false
+                          }
+                          MotionEvent.ACTION_MOVE -> {
+                              val dx = e.rawX.toInt() - sx
+                              val dy = e.rawY.toInt() - sy
+                              if (Math.abs(dx) + Math.abs(dy) > px(8)) moved = true
+                              bubbleLp.x = ox + dx
+                              bubbleLp.y = oy + dy
+                              wm.updateViewLayout(bubble, bubbleLp)
+                          }
+                          MotionEvent.ACTION_UP -> {
+                              if (!moved) setMinimized(false)
+                          }
+                      }
+                      true
+                  }
+              }
+
+              // ---------- browser actions ----------
+              private fun pretty(u: String) = u.removePrefix("https://").removePrefix("http://")
+
+              private fun injectPatch() {
+                  web.evaluateJavascript("window.__fbAuto=" + keepPlay + ";" + PATCH_JS, null)
+              }
+
+              private fun setProgress(p: Int) {
+                  if (p >= 100) {
+                      progWrap.visibility = View.GONE
+                      return
+                  }
+                  progWrap.visibility = View.VISIBLE
+                  (progFill.layoutParams as LinearLayout.LayoutParams).weight = p.toFloat()
+                  (progRest.layoutParams as LinearLayout.LayoutParams).weight = (100 - p).toFloat()
+                  progWrap.requestLayout()
+              }
+
+              private fun openUrl(url: String) {
+                  if (customView != null) exitCustom()
+                  hideMenu()
+                  web.loadUrl(url)
+              }
+
+              private fun go(q: String) {
+                  val t = q.trim()
+                  if (t.isEmpty()) return
+                  val url = when {
+                      t.startsWith("http://") || t.startsWith("https://") -> t
+                      !t.contains(" ") && t.contains(".") -> "https://" + t
+                      else -> "https://www.google.com/search?q=" + Uri.encode(t)
+                  }
+                  openUrl(url)
+                  setTyping(false, null)
+              }
+
+              private fun goBack() {
+                  if (customView != null) {
+                      exitCustom()
+                  } else if (web.canGoBack()) {
+                      web.goBack()
+                  }
+              }
+
+              private fun exitCustom() {
+                  val v = customView ?: return
+                  body.removeView(v)
+                  customView = null
+                  customCb?.onCustomViewHidden()
+                  customCb = null
+                  web.visibility = View.VISIBLE
+              }
+
+              private fun applyDesktop() {
+                  val s = web.settings
+                  s.userAgentString = if (desktop) DESKTOP_UA else mobileUa
+                  s.useWideViewPort = desktop
+                  s.loadWithOverviewMode = desktop
+              }
+
+              private fun setDesktop(on: Boolean) {
+                  desktop = on
+                  prefs.edit().putBoolean("desktop", on).apply()
+                  applyDesktop()
+                  web.reload()
+              }
+
+              private fun setKeepPlay(on: Boolean) {
+                  keepPlay = on
+                  prefs.edit().putBoolean("keep", on).apply()
+                  web.evaluateJavascript("window.__fbAuto=" + on + ";", null)
+                  updateWakeLock()
+              }
+
+              private fun setCompact(on: Boolean) {
+                  compact = on
+                  prefs.edit().putBoolean("compact", on).apply()
+                  navBar.visibility = if (on) View.GONE else View.VISIBLE
+                  chipBar.visibility = if (on) View.GONE else View.VISIBLE
+              }
+
+              private fun cycleAlpha() {
+                  alphaStep = (alphaStep + 1) % alphaLevels.size
+                  panel.alpha = alphaLevels[alphaStep]
+                  prefs.edit().putInt("alpha", alphaStep).apply()
+              }
+
+              private fun cycleText() {
+                  textIdx = (textIdx + 1) % textLevels.size
+                  web.settings.textZoom = textLevels[textIdx]
+                  prefs.edit().putInt("text", textIdx).apply()
+              }
+
+              private fun setPanelSize(w: Int, h: Int) {
+                  panelLp.width = w.coerceAtMost(screenW()).coerceAtLeast(px(220))
+                  panelLp.height = h.coerceAtMost(screenH()).coerceAtLeast(px(200))
+                  wm.updateViewLayout(panel, panelLp)
+                  savePos()
+              }
+
+              private fun cycleSize() {
+                  sizeIdx = (sizeIdx + 1) % sizes.size
+                  setPanelSize(px(sizes[sizeIdx][0]), px(sizes[sizeIdx][1]))
+              }
+
+              private fun swapSize() {
+                  setPanelSize(panelLp.height, panelLp.width)
+              }
+
+              private fun copyLink() {
+                  val cm = getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
+                  cm.setPrimaryClip(ClipData.newPlainText("link", web.url ?: ""))
+                  Toast.makeText(this, "Link copied", Toast.LENGTH_SHORT).show()
+                  hideMenu()
+              }
+
+              private fun clearData() {
+                  CookieManager.getInstance().removeAllCookies(null)
+                  WebStorage.getInstance().deleteAllData()
+                  web.clearCache(true)
+                  web.clearHistory()
+                  Toast.makeText(this, "Cookies & cache cleared", Toast.LENGTH_SHORT).show()
+                  hideMenu()
+              }
+
+              private fun savePos() {
+                  prefs.edit()
+                      .putInt("x", panelLp.x)
+                      .putInt("y", panelLp.y)
+                      .putInt("w", panelLp.width)
+                      .putInt("h", panelLp.height)
+                      .putInt("sizeIdx", sizeIdx)
+                      .apply()
+              }
+
+              // ---------- menu ----------
+              private fun onOff(b: Boolean) = if (b) "ON" else "OFF"
+
+              private fun refreshMenu() {
+                  menuValues["desktop"]?.text = onOff(desktop)
+                  menuValues["keep"]?.text = onOff(keepPlay)
+                  menuValues["alpha"]?.text = (alphaLevels[alphaStep] * 100).toInt().toString() + "%"
+                  menuValues["size"]?.text = sizeNames[sizeIdx]
+                  menuValues["text"]?.text = textLevels[textIdx].toString() + "%"
+                  menuValues["compact"]?.text = onOff(compact)
+              }
+
+              private fun toggleMenu() {
+                  if (menuScrim.visibility == View.VISIBLE) {
+                      hideMenu()
+                  } else {
+                      refreshMenu()
+                      menuScrim.visibility = View.VISIBLE
+                  }
+              }
+
+              private fun hideMenu() {
+                  menuScrim.visibility = View.GONE
+              }
+
+              // ---------- typing mode ----------
+              // Window is NOT focusable by default so the game keeps focus and input.
+              // Typing mode makes it focusable so the keyboard can appear.
+              private fun setTyping(on: Boolean, target: View?) {
+                  typing = on
+                  typingFromPage = on && target === web
+                  panelLp.flags = if (on) panelLp.flags and noFocus.inv() else panelLp.flags or noFocus
+                  wm.updateViewLayout(panel, panelLp)
+                  kbBtn.setColorFilter(if (on) cAccent else cMuted)
+                  val imm = getSystemService(Context.INPUT_METHOD_SERVICE) as InputMethodManager
+                  if (on) {
+                      if (target != null) {
+                          handler.postDelayed({
+                              target.requestFocus()
+                              imm.showSoftInput(target, InputMethodManager.SHOW_IMPLICIT)
+                          }, 200)
+                      }
+                  } else {
+                      imm.hideSoftInputFromWindow(urlBox.windowToken, 0)
+                      urlBox.clearFocus()
+                  }
+              }
+
+              // ---------- minimize / restore ----------
+              // Minimized = window fully transparent + untouchable (the page keeps running,
+              // so music keeps playing) and a small bubble is shown to bring it back.
+              private fun setMinimized(m: Boolean) {
+                  if (m == minimized) return
+                  minimized = m
+                  if (m) {
+                      if (typing) setTyping(false, null)
+                      hideMenu()
+                      panelLp.alpha = 0f
+                      panelLp.flags = panelLp.flags or noTouch
+                      wm.updateViewLayout(panel, panelLp)
+                      wm.addView(bubble, bubbleLp)
+                  } else {
+                      wm.removeView(bubble)
+                      panelLp.alpha = 1f
+                      panelLp.flags = panelLp.flags and noTouch.inv()
+                      wm.updateViewLayout(panel, panelLp)
+                  }
+              }
+
+              override fun onDestroy() {
+                  try { savePos() } catch (e: Exception) {}
+                  try { handler.removeCallbacksAndMessages(null) } catch (e: Exception) {}
+                  try { if (minimized) wm.removeView(bubble) } catch (e: Exception) {}
+                  try { wm.removeView(panel) } catch (e: Exception) {}
+                  try { body.removeView(web) } catch (e: Exception) {}
+                  try { web.destroy() } catch (e: Exception) {}
+                  try { wakeLock?.let { if (it.isHeld) it.release() } } catch (e: Exception) {}
+                  super.onDestroy()
+              }
+          }
+          EOF
+
+      - name: Build debug APK
+        run: gradle assembleDebug --no-daemon
+
+      - name: Upload APK (artifact)
+        uses: actions/upload-artifact@v4
+        with:
+          name: FloatBrowser-APK
+          path: app/build/outputs/apk/debug/app-debug.apk
+
+      - name: Publish APK (Releases)
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: build-${{ github.run_number }}
+          name: Float Browser build ${{ github.run_number }}
+          files: app/build/outputs/apk/debug/app-debug.apk
